@@ -3,14 +3,15 @@ Entry point for the simulation.
 
 Wires up a small test world from re.json world file.
 """
-from dispatch import best_fit
+from charging import ChargingPolicy
+from dispatch import best_fit, highest_battery
 from metrics import summarize
 from models import Passenger, Aircraft, Vertiport, FlightSector, LogCategory
 from simulation import Simulation
 import json
 
-def build_sim(world_path='./data/cities/re.json', dispatch_policy=best_fit) -> Simulation:
-    sim = Simulation(dispatch_policy)
+def build_sim(world_path='./data/cities/re.json', dispatch_policy=best_fit, charging_policy: ChargingPolicy | None = None) -> Simulation:
+    sim = Simulation(dispatch_policy, charging_policy)
 
     # Load and initialise world
     with open(world_path, 'r', encoding='utf-8') as file:
@@ -47,7 +48,7 @@ def main():
 
     log_path = sim.save_logs()
     print(f"logs written to {log_path}")
-    print(summary)
+    print(json.dumps(summary, indent=2))
 
 if __name__ == "__main__":
     main()

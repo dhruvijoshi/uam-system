@@ -5,6 +5,7 @@ A policy is a sort key over the aircraft at the origin. Each aircraft's agent is
 asked in that order and the first to accept gets the ride.
 """
 from agent import AircraftAgent, Decision
+from models import Aircraft, Vertiport
 
 
 def best_fit(aircraft):
@@ -16,7 +17,7 @@ def highest_battery(aircraft):
     return -aircraft.battery
 
 
-def select_aircraft(vertiport, sector, policy=best_fit):
+def select_aircraft(vertiport, sector, policy):
     """Return (decision, aircraft, reason): ACCEPT with an aircraft, WAIT while one is
     still busy here, or REJECT with the reason no aircraft could take the ride."""
     if not vertiport.aircrafts:

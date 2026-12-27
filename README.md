@@ -23,18 +23,18 @@ Instead of relying on an existing simulation framework, the initial versions int
 The simulation runs on a priority-queue-based event loop (see [simulation.py](simulation.py)). Time advances in integer ticks. Each event fires at a scheduled tick and may enqueue follow-on events, forming a chain:
 
 ```
-RequestRide → BoardPassenger → DepartAircraft → ArriveAircraft → DisembarkPassenger → ChargeAircraft → FinishCharging
+RequestRide → BoardPassenger → DepartAircraft → ArriveAircraft → DisembarkPassenger → ParkAircraft → (charge now, or sit idle and top up later) → FinishCharging
 ```
 
-Travel time between vertiports is the Euclidean distance between their latitude/longitude coordinates, rounded to the nearest tick (minimum 1). Battery cost is calculated per flight from that same distance. After the passenger disembarks, the aircraft charges at 5% per tick and is unavailable until `FinishCharging` returns it to `idle`.
+Travel time between vertiports is the Euclidean distance between their latitude/longitude coordinates, rounded to the nearest tick (minimum 1). Battery cost is calculated per flight from that same distance. An aircraft is not charged after every ride. Once the passenger has disembarked, `ParkAircraft` puts it on charge at once if its battery is at or below `charge_below` (default 50%); otherwise it waits idle for the next ride and tops up if it goes `idle_charge_after` (default 30) ticks without one. Both numbers live in a `ChargingPolicy` (see [charging.py](charging.py)), passed to `build_sim(charging_policy=...)`; `ALWAYS_CHARGE` restores charging after every ride. A plugged-in aircraft gains 5% per tick, and the charge can be cut short: an aircraft that already holds enough battery for a requested ride is unplugged and flown instead of making the passenger wait for a full charge.
 
-When a ride is requested, the distance and battery required are computed first, then the dispatcher (see [dispatch.py](dispatch.py)) ranks the aircraft at the origin with the simulation's dispatch policy and asks each one's `AircraftAgent` (see [agent.py](agent.py)) in that order. The first to accept gets the ride. The agent only decides; `RequestRide` applies the result to the sector and the simulation. An agent accepts only if the aircraft is at the origin vertiport, is `idle`, and has more battery than the trip requires plus a 20% reserve. If an aircraft at the origin is still flying or charging and none can take the ride yet, the request is retried each tick until one is idle.
+When a ride is requested, the distance and battery required are computed first, then the dispatcher (see [dispatch.py](dispatch.py)) ranks the aircraft at the origin with the simulation's dispatch policy and asks each one's `AircraftAgent` (see [agent.py](agent.py)) in that order. The first to accept gets the ride. The agent only decides; `RequestRide` applies the result to the sector and the simulation. An agent accepts only if the aircraft is at the origin vertiport, is `idle` or `charging`, and has more battery than the trip requires plus a 20% reserve (a charging aircraft that already holds enough is unplugged and flown). If an aircraft at the origin is still flying, or charging without enough battery yet, and none can take the ride, the request is retried each tick.
 
 Dispatch policies are sort keys over the aircraft at the origin: `best_fit` (default, lowest sufficient battery first, keeping fully charged aircraft free for longer trips) and `highest_battery`. Pass one to `build_sim(dispatch_policy=...)`.
 
 Each ride request is also tracked as a `FlightSector` — a journey record that starts in a `requested` state and is filled in as the ride progresses (aircraft assigned, distance/battery calculated, departure and arrival ticks stamped), rather than that information being computed once and thrown away. A request is marked `rejected` instead of silently disappearing, with the reason stored on the sector (`reject_reason`) and in the log: `no_aircraft` when none is at the origin, `low_battery` when every aircraft there is too low to fly the trip.
 
-After a run, [metrics.py](metrics.py) summarises it: acceptance rate, rejections by reason, and average battery at departure.
+After a run, [metrics.py](metrics.py) summarises it: acceptance rate, rejections by reason, how long served passengers waited, average battery at departure, and charge sessions per aircraft. Waits are reported in ticks as mean, p95 and max, and name the worst ride. `passenger_wait` runs from request to departure (the floor is 2 ticks, for boarding and departing). Rejected requests are left out of the wait figures and counted separately in `rides_rejected`.
 
 See [docs/current_architecture_diagram.png](docs/current_architecture_diagram.png) for the system architecture and [docs/Phase_1_Kaneki_journey_flow.png](docs/Phase_1_Kaneki_journey_flow.png) for a single passenger's journey through the event chain.
 
@@ -49,8 +49,9 @@ See [docs/current_architecture_diagram.png](docs/current_architecture_diagram.pn
 ├── events.py          # Event classes that implement the ride lifecycle
 ├── agent.py           # AircraftAgent: decides whether an aircraft accepts a ride
 ├── dispatch.py        # Battery-aware dispatch: ranks aircraft at a vertiport and picks one
+├── charging.py        # Charging policy (when to charge) and the plugged-in battery model
 ├── simulation.py      # Discrete-event engine (priority queue + registry + logging)
-├── metrics.py         # Run summary: acceptance rate, rejection reasons, departure battery
+├── metrics.py         # Run summary: acceptance, rejections, passenger wait, departure battery, charge sessions
 ├── data/
 │   └── cities/
 │       └── re.json    # Sample city: vertiports, aircraft, passengers, and ride requests
@@ -62,10 +63,18 @@ See [docs/current_architecture_diagram.png](docs/current_architecture_diagram.pn
 
 ## Running the simulation
 
-Requires Python 3.10+ 
+Requires Python 3.10+. There are no packages to install. Check your version with `python3 --version`, then create a virtual environment with a 3.10+ interpreter:
 
 ```bash
+python3 -m venv .venv
+source .venv/bin/activate
 python main.py
+```
+
+Run the tests with:
+
+```bash
+python -m unittest discover -s tests
 ```
 
 Each run prints a log and saves it to `logs/run_<timestamp>.jsonl`.
@@ -76,10 +85,9 @@ Example simulation log:
 [t=1][boarded] Kaneki (id: p0001) boarded Rinkaku at Anteiku (id: v0001)
 [t=2][departed] Rinkaku departed Anteiku -> Zeum Hall (ETA 41t)
 [t=5][rejected] Ride requested (r0005) by Yoshimura (p0005) from Anteiku to Tsukiyama Estate was cancelled (no_aircraft).
-[t=43][arrived] Rinkaku arrived at Zeum Hall, battery 79%
-[t=44][disembarked] Kaneki disembarked at Zeum Hall
-[t=45][charging] Rinkaku is currently being charged
-[t=50][charged] Rinkaku charged to 100%, status idle
+...
+[t=77][charging] Blades started charging at 78% (idle_timeout), full in 5t
+[t=82][charged] Blades charged to 100%, status idle
 ...
 ```
 
@@ -93,6 +101,7 @@ Example simulation log:
 | **Aircraft** | Represents an eVTOL vehicle with a home base, current location, battery level, on-board passenger, and operational state (`idle`, `flying`, `charging`). |
 | **AircraftAgent** | Decision logic for one aircraft: observes the aircraft and the requested sector, and returns accept, reject (with a reason), or wait. |
 | **Dispatch policy** | A sort key that orders the aircraft at a vertiport; the first one whose agent accepts flies the ride. |
+| **Charging policy** | When an aircraft goes on charge: straight after landing if its battery is low, or after sitting idle for a while. Charging can be cut short by a ride. |
 | **Passenger** | Represents a traveler. Tracks current location and status; does not carry a fixed destination — a passenger can take many trips, each defined by its own sector. |
 | **FlightSector** | The journey record for one ride request: passenger, origin, destination, assigned aircraft, distance, battery required, and timestamps. Created when the request is scheduled and filled in as the ride runs its course. |
 | **Event** | Represents a discrete action within the simulation. Each event updates the world and schedules the next event(s). |
@@ -155,6 +164,13 @@ Vertiport, passenger, and aircraft ids are referenced throughout by string id, s
 - Rejection reasons (`no_aircraft`, `low_battery`) on the sector and in the log
 - Rides wait and retry while an aircraft at the origin is still flying or charging
 - Run summary in `metrics.py`
+
+### Phase 6 — Charging Policy
+
+- Aircraft charge when low (at or below `charge_below`, default 50%) or after sitting idle for 30 ticks, not after every ride
+- Charging is interruptible: an aircraft that already holds enough battery for a requested ride is unplugged and flown
+- Charge reasons and cut-short charges recorded in the log (`charging`, `unplugged`)
+- Passenger wait time (`passenger_wait`) and charge sessions per aircraft in the run summary
 
 ### Planned
 

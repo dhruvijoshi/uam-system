@@ -3,16 +3,53 @@ Simulation events for the UAM ride lifecycle.
 
 Each event's execute() method may schedule follow-on events, forming a chain:
   RequestRide → BoardPassenger → DepartAircraft → ArriveAircraft
-              → DisembarkPassenger → ChargeAircraft → FinishCharging
+              → DisembarkPassenger → ParkAircraft
 
 At RequestRide the dispatcher offers the ride to the aircraft at the origin; on
 reject the chain stops there, and while an aircraft is busy the request is retried.
+
+An aircraft is not charged after every ride. ParkAircraft puts it on charge at once if
+its battery is low (see charging.py); otherwise it sits idle and CheckIdle tops it up
+after a spell without rides. A charge ends in FinishCharging, or earlier if RequestRide
+unplugs the aircraft for a ride.
 """
 import math
 from dataclasses import dataclass
 from models import Passenger, Aircraft, Vertiport, FlightSector, LogCategory
 from agent import Decision
+from charging import settle, ticks_to_full
 from dispatch import select_aircraft
+
+
+def start_charge(sim, aircraft, reason):
+    aircraft.status = "charging"
+    aircraft.charge_updated = sim.now
+    aircraft.idle_since = None
+    ticks = ticks_to_full(aircraft.battery)
+
+    sim.log(
+        LogCategory.CHARGING,
+        f"{aircraft.id} started charging at {aircraft.battery}% ({reason}), full in {ticks}t",
+        actor=aircraft.id,
+        meta={"reason": reason, "battery": aircraft.battery, "eta": ticks},
+    )
+    sim.schedule(sim.now + ticks, FinishCharging(aircraft))
+
+
+def end_charge(sim, aircraft, ride=None):
+    """Take an aircraft off charge, its battery already settled: full, or cut short because `ride` needs it."""
+    aircraft.status = "idle"
+    aircraft.charge_updated = None
+
+    if aircraft.battery >= 100:
+        sim.log(LogCategory.CHARGED, f"{aircraft.id} charged to 100%, status idle", actor=aircraft.id)
+    else:
+        sim.log(
+            LogCategory.UNPLUGGED,
+            f"{aircraft.id} unplugged at {aircraft.battery}% to fly {ride}",
+            actor=aircraft.id, meta={"battery": aircraft.battery, "ride": ride},
+        )
+
 
 @dataclass
 class RequestRide:
@@ -29,6 +66,10 @@ class RequestRide:
         self.sector.battery_required = math.ceil(distance) / 2
         self.sector.estimated_time_of_arrival = int(distance)
 
+        # A charging aircraft's battery only moves when asked, so bring the ones here up to date
+        for candidate in self.origin.aircrafts:
+            settle(candidate, sim.now)
+
         decision, aircraft, reason = select_aircraft(self.origin, self.sector, sim.dispatch_policy)
 
         if decision == Decision.WAIT:
@@ -36,21 +77,7 @@ class RequestRide:
             sim.schedule(sim.now + 1, self)
             return
 
-        if decision == Decision.ACCEPT:
-            self.passenger.status = "assigned"
-            self.status = "booked"
-            self.sector.status = "accepted"
-            self.sector.aircraft = aircraft
-            self.origin.aircrafts.remove(aircraft)
-
-            sim.log(
-                LogCategory.ASSIGNED,
-                f"{aircraft.id} assigned to {self.passenger.name} (id: {self.passenger.id}) from {self.origin.name} (id: {self.origin.id}) to {self.destination.name} (id: {self.destination.id})",
-                actor=aircraft.id, sector=self.sector.id, passenger=self.passenger.id,
-            )
-            sim.schedule(sim.now+1, BoardPassenger(self.passenger, aircraft, self.origin, self.destination, self.sector))
-        
-        else:
+        if aircraft is None:
             self.sector.status = "rejected"
             self.sector.reject_reason = reason
             sim.log(
@@ -59,6 +86,24 @@ class RequestRide:
                 sector=self.sector.id, passenger=self.passenger.id,
                 meta={"origin": self.origin.id, "destination": self.destination.id, "reason": reason},
             )
+            return
+
+        if aircraft.status == "charging":
+            end_charge(sim, aircraft, ride=self.sector.id)
+        aircraft.idle_since = None
+
+        self.passenger.status = "assigned"
+        self.status = "booked"
+        self.sector.status = "accepted"
+        self.sector.aircraft = aircraft
+        self.origin.aircrafts.remove(aircraft)
+
+        sim.log(
+            LogCategory.ASSIGNED,
+            f"{aircraft.id} assigned to {self.passenger.name} (id: {self.passenger.id}) from {self.origin.name} (id: {self.origin.id}) to {self.destination.name} (id: {self.destination.id})",
+            actor=aircraft.id, sector=self.sector.id, passenger=self.passenger.id,
+        )
+        sim.schedule(sim.now+1, BoardPassenger(self.passenger, aircraft, self.origin, self.destination, self.sector))
 
 
 @dataclass
@@ -145,28 +190,45 @@ class DisembarkPassenger:
             f"{self.passenger.name} disembarked at {sim.vertiports[self.passenger.location].name}",
             actor=self.aircraft.id, passenger=self.passenger.id, sector=self.sector.id,
         )
-        sim.schedule(sim.now + 1, ChargeAircraft(self.aircraft))
+        sim.schedule(sim.now + 1, ParkAircraft(self.aircraft))
 
 
 @dataclass
-class ChargeAircraft:
+class ParkAircraft:
     aircraft: Aircraft
 
     def execute(self, sim):
-        # Charges 5% per tick
-        charge_required = 100 - self.aircraft.battery
-        self.aircraft.status = "charging"
-        time = math.ceil(charge_required / 5)
-        
-        sim.log(LogCategory.CHARGING, f"{self.aircraft.id} is currently being charged", actor=self.aircraft.id)
-        sim.schedule(sim.now + time, FinishCharging(self.aircraft))
+        aircraft = self.aircraft
+        if aircraft.battery <= sim.charging_policy.charge_below:
+            start_charge(sim, aircraft, "battery_threshold")
+            return
+
+        aircraft.status = "idle"
+        aircraft.idle_since = sim.now
+        if aircraft.battery < 100:
+            sim.schedule(sim.now + sim.charging_policy.idle_charge_after, CheckIdle(aircraft, sim.now))
+
+
+@dataclass
+class CheckIdle:
+    aircraft: Aircraft
+    since: int
+
+    def execute(self, sim):
+        # Scheduled events can't be cancelled, so this timer may be stale. idle_since is cleared
+        # when the aircraft takes a ride or goes on charge, and reset when it parks again, so it
+        # only still matches if the aircraft has sat idle the whole time.
+        if self.aircraft.idle_since == self.since:
+            start_charge(sim, self.aircraft, "idle_timeout")
+
 
 @dataclass
 class FinishCharging:
     aircraft: Aircraft
 
     def execute(self, sim):
-        # Aircraft becomes available again
-        self.aircraft.battery = 100
-        self.aircraft.status = "idle"
-        sim.log(LogCategory.CHARGED, f"{self.aircraft.id} charged to 100%, status idle", actor=self.aircraft.id)
+        # Stale if that charge was cut short by a ride, or a newer charge is still running
+        settle(self.aircraft, sim.now)
+        if self.aircraft.status != "charging" or self.aircraft.battery < 100:
+            return
+        end_charge(sim, self.aircraft)

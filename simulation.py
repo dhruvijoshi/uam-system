@@ -9,7 +9,8 @@ import json
 import os
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
-from dispatch import best_fit
+from charging import ChargingPolicy
+from dispatch import best_fit, highest_battery
 from events import RequestRide
 from models import Vertiport, Aircraft, Passenger, FlightSector, LogCategory
 
@@ -27,8 +28,9 @@ class LogEntry:
 
 
 class Simulation:
-    def __init__(self, dispatch_policy=best_fit):
+    def __init__(self, dispatch_policy=best_fit, charging_policy: ChargingPolicy | None = None):
         self.dispatch_policy = dispatch_policy
+        self.charging_policy = charging_policy or ChargingPolicy()
         self.now = 0
         self._queue = []
         # Same-time events preserve insertion order in the heap

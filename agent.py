@@ -42,13 +42,16 @@ class AircraftAgent:
         if self.aircraft_location != self.sector_origin:
             return Decision.REJECT, "not_at_origin"
 
-        # Flying or charging: it will be idle again, so the ride can wait for it
-        if self.aircraft_status != "idle":
+        # Still in the air or landing: it will be free again, so the ride can wait for it
+        if self.aircraft_status not in ("idle", "charging"):
             return Decision.WAIT, None
 
         # Strictly more charge than the trip needs, plus the reserve
         if self.battery > self.battery_required + RESERVE:
             return Decision.ACCEPT, None
+
+        if self.aircraft_status == "charging":
+            return Decision.WAIT, None
 
         return Decision.REJECT, "low_battery"
 

@@ -19,6 +19,7 @@ class LogCategory(str, Enum):
     DISEMBARKED = "disembarked"
     CHARGED = "charged"
     CHARGING = "charging"
+    UNPLUGGED = "unplugged"  # a charge cut short because a ride needed the aircraft
     SUMMARY = "summary"
 
 
@@ -35,9 +36,11 @@ class Aircraft:
     id: str
     home: str      # home vertiport
     location: str  # current vertiport id, or "engaged" while in flight
-    status: str = "idle"   # idle → flying → charging → idle
+    status: str = "idle"   # idle → flying → idle or charging; charging → idle (full, or unplugged for a ride)
     battery: int = 100     # percentage; depletes based on distance travelled
     passenger: Passenger | None = None  # on board from boarding until disembark
+    charge_updated: int | None = None   # tick `battery` was last brought up to date while charging; None otherwise
+    idle_since: int | None = None       # tick it was parked idle; None while flying, charging or assigned
 
 
 @dataclass
