@@ -1,13 +1,14 @@
 """
 Core domain models for the UAM simulation.
 
-Coordinates use an arbitrary 2-D plane; distance is Euclidean and maps
-directly to travel time (rounded ticks) in DepartAircraft.
+Vertiports use real latitude and longitude; distances are in km.
 """
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import List
 import math
+
+EARTH_RADIUS_KM = 6371
 
 
 class LogCategory(str, Enum):
@@ -53,7 +54,11 @@ class Vertiport:
     aircrafts: List[Aircraft] = field(default_factory=list)
 
     def distance_to(self, other: "Vertiport") -> float:
-        return math.sqrt((self.latitude - other.latitude) ** 2 + (self.longitude - other.longitude) ** 2)
+        # Haversine: great-circle distance in km
+        lat1, lat2 = math.radians(self.latitude), math.radians(other.latitude)
+        dlon = math.radians(other.longitude - self.longitude)
+        a = math.sin((lat2 - lat1) / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin(dlon / 2) ** 2
+        return 2 * EARTH_RADIUS_KM * math.asin(math.sqrt(a))
 
 
 @dataclass
@@ -65,10 +70,10 @@ class FlightSector:
     destination: Vertiport
     ride_request_time: int
     aircraft: Aircraft | None = None
-    distance: float = 0          # Euclidean distance
+    distance: float = 0          # km
     battery_required: float = 0  # ceil(distance) / 2
     departure_time: int = 0
     arrival_time: int = 0
-    estimated_time_of_arrival: int = 0     # Travel duration in ticks (distance truncated)
+    estimated_time_of_arrival: int = 0     # Flight duration in ticks
     status: str = "requested"        # requested → accepted | rejected; accepted → enroute → arrived
     reject_reason: str | None = None  # no_aircraft | low_battery | not_at_origin, set when rejected

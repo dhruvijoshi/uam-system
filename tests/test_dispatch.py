@@ -14,10 +14,10 @@ from simulation import Simulation
 
 
 def make_sim(aircrafts, policy=best_fit, charging=None):
-    # Two vertiports 40 apart: the flight needs 20% battery, and with the 20%
+    # Two vertiports 40 km apart: the flight needs 20% battery, and with the 20%
     # reserve an aircraft needs more than 40% to take it.
     sim = Simulation(policy, charging)
-    a, b = Vertiport("a", "A", 0, 0), Vertiport("b", "B", 0, 40)
+    a, b = Vertiport("a", "A", 0, 0), Vertiport("b", "B", 0, 0.3597)
     sim.register_vertiport(a)
     sim.register_vertiport(b)
     for aircraft in aircrafts:

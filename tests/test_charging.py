@@ -2,9 +2,9 @@
 Checks for the charging rule: charge when low or after sitting idle, and charge in a
 way a ride can interrupt.
 
-The test world (see make_sim in test_dispatch) is two vertiports 40 apart. A ride
-requested at tick 0 is assigned at 0, boards at 1, departs at 2, lands at 42,
-disembarks at 43 and the aircraft parks at 44, having used 20% battery.
+The test world (see make_sim in test_dispatch) is two vertiports 40 km apart. A ride
+requested at tick 0 is assigned at 0, boards at 1, departs at 2, lands at 14,
+disembarks at 15 and the aircraft parks at 16, having used 20% battery.
 
 Run from the project root:  .venv/bin/python -m unittest discover -s tests -t .
 """
@@ -30,23 +30,23 @@ class ChargingRuleTest(unittest.TestCase):
     def test_low_battery_aircraft_charges_as_soon_as_it_parks(self):
         sim = make_sim([at_a("x", 70)])  # lands at 50%, which is at the threshold
         run(sim)
-        self.assertEqual(charges(sim), [(44, "x", "battery_threshold")])
-        self.assertEqual(ticks(sim, LogCategory.CHARGED), [54])  # 50% -> 100% at 5% a tick
+        self.assertEqual(charges(sim), [(16, "x", "battery_threshold")])
+        self.assertEqual(ticks(sim, LogCategory.CHARGED), [26])  # 50% -> 100% at 5% a tick
 
     def test_healthy_aircraft_sits_idle_then_tops_up(self):
         sim = make_sim([at_a("x", 100)])  # lands at 80%, above the threshold
         run(sim)
-        self.assertEqual(charges(sim), [(74, "x", "idle_timeout")])  # parked at 44, plus 30
-        self.assertEqual(ticks(sim, LogCategory.CHARGED), [78])
+        self.assertEqual(charges(sim), [(46, "x", "idle_timeout")])  # parked at 16, plus 30
+        self.assertEqual(ticks(sim, LogCategory.CHARGED), [50])
 
     def test_no_charge_between_back_to_back_rides(self):
         sim = make_sim([at_a("x", 100)])
         second = Passenger("p2", "Pax2", "b")
         sim.register_passenger(second)
-        sim.schedule_ride_request(FlightSector("r2", second, sim.vertiports["b"], sim.vertiports["a"], 50))
+        sim.schedule_ride_request(FlightSector("r2", second, sim.vertiports["b"], sim.vertiports["a"], 22))
         run(sim)
-        # It parks at 44 with an idle timer for 74, but flies again at 50, so that timer is stale
-        self.assertEqual(charges(sim), [(124, "x", "idle_timeout")])
+        # It parks at 16 with an idle timer for 46, but flies again at 22, so that timer is stale
+        self.assertEqual(charges(sim), [(68, "x", "idle_timeout")])
         self.assertEqual(sim.sectors["r2"].aircraft.id, "x")
         departure = [e for e in sim.logs_by(category=LogCategory.DEPARTED) if e.sector == "r2"][0]
         self.assertEqual(departure.meta["battery"], 80)  # not recharged in between
@@ -54,12 +54,12 @@ class ChargingRuleTest(unittest.TestCase):
     def test_always_charge_policy_restores_charging_after_every_ride(self):
         sim = make_sim([at_a("x", 100)], charging=ALWAYS_CHARGE)
         run(sim)
-        self.assertEqual(charges(sim), [(44, "x", "battery_threshold")])
+        self.assertEqual(charges(sim), [(16, "x", "battery_threshold")])
 
     def test_idle_period_is_configurable(self):
         sim = make_sim([at_a("x", 100)], charging=ChargingPolicy(idle_charge_after=10))
         run(sim)
-        self.assertEqual(charges(sim), [(54, "x", "idle_timeout")])
+        self.assertEqual(charges(sim), [(26, "x", "idle_timeout")])
 
 
 class InterruptibleChargeTest(unittest.TestCase):
@@ -75,9 +75,9 @@ class InterruptibleChargeTest(unittest.TestCase):
         sim = make_sim([at_a("busy", 20, "charging")])
         busy = sim.aircrafts["busy"]
         sim.schedule(16, FinishCharging(busy))  # when the first charge would have been full: now flying
-        sim.schedule(55, FinishCharging(busy))  # a newer charge started at 49 is only at 55% here
+        sim.schedule(27, FinishCharging(busy))  # a newer charge started at 21 is only at 55% here
         run(sim)
-        self.assertEqual(ticks(sim, LogCategory.CHARGED), [64])  # only the newer charge really finishes
+        self.assertEqual(ticks(sim, LogCategory.CHARGED), [36])  # only the newer charge really finishes
         self.assertEqual(busy.battery, 100)
 
     def test_charge_that_completes_as_a_ride_arrives_does_not_make_it_wait(self):
@@ -90,7 +90,7 @@ class InterruptibleChargeTest(unittest.TestCase):
 
 class AgentDecisionTest(unittest.TestCase):
     def decide(self, aircraft):
-        a, b = Vertiport("a", "A", 0, 0), Vertiport("b", "B", 0, 40)
+        a, b = Vertiport("a", "A", 0, 0), Vertiport("b", "B", 0, 0.3597)
         sector = FlightSector("r", Passenger("p", "P", "a"), a, b, 0, battery_required=20)
         agent = AircraftAgent(aircraft, sector)
         agent.observe()

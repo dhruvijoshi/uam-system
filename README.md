@@ -26,7 +26,7 @@ The simulation runs on a priority-queue-based event loop (see [simulation.py](si
 RequestRide → BoardPassenger → DepartAircraft → ArriveAircraft → DisembarkPassenger → ParkAircraft → (charge now, or sit idle and top up later) → FinishCharging
 ```
 
-Travel time between vertiports is the Euclidean distance between their latitude/longitude coordinates, rounded to the nearest tick (minimum 1). Battery cost is calculated per flight from that same distance. An aircraft is not charged after every ride. Once the passenger has disembarked, `ParkAircraft` puts it on charge at once if its battery is at or below `charge_below` (default 50%); otherwise it waits idle for the next ride and tops up if it goes `idle_charge_after` (default 30) ticks without one. Both numbers live in a `ChargingPolicy` (see [charging.py](charging.py)), passed to `build_sim(charging_policy=...)`; `ALWAYS_CHARGE` restores charging after every ride. A plugged-in aircraft gains 5% per tick, and the charge can be cut short: an aircraft that already holds enough battery for a requested ride is unplugged and flown instead of making the passenger wait for a full charge.
+One tick is one minute, and the printed log shows it as clock time with tick 0 at 07:00. Flight time and battery cost are calculated per flight from the distance in km: every aircraft cruises at 200 km/h and uses 0.5% battery per km. An aircraft is not charged after every ride. Once the passenger has disembarked, `ParkAircraft` puts it on charge at once if its battery is at or below `charge_below` (default 50%); otherwise it waits idle for the next ride and tops up if it goes `idle_charge_after` (default 30) ticks without one. Both numbers live in a `ChargingPolicy` (see [charging.py](charging.py)), passed to `build_sim(charging_policy=...)`; `ALWAYS_CHARGE` restores charging after every ride. A plugged-in aircraft gains 5% per tick, and the charge can be cut short: an aircraft that already holds enough battery for a requested ride is unplugged and flown instead of making the passenger wait for a full charge.
 
 When a ride is requested, the distance and battery required are computed first, then the dispatcher (see [dispatch.py](dispatch.py)) ranks the aircraft at the origin with the simulation's dispatch policy and asks each one's `AircraftAgent` (see [agent.py](agent.py)) in that order. The first to accept gets the ride. The agent only decides; `RequestRide` applies the result to the sector and the simulation. An agent accepts only if the aircraft is at the origin vertiport, is `idle` or `charging`, and has more battery than the trip requires plus a 20% reserve (a charging aircraft that already holds enough is unplugged and flown). If an aircraft at the origin is still flying, or charging without enough battery yet, and none can take the ride, the request is retried each tick.
 
@@ -54,7 +54,8 @@ See [docs/current_architecture_diagram.png](docs/current_architecture_diagram.pn
 ├── metrics.py         # Run summary: acceptance, rejections, passenger wait, departure battery, charge sessions
 ├── data/
 │   └── cities/
-│       └── re.json    # Sample city: vertiports, aircraft, passengers, and ride requests
+│       ├── re.json    # Tokyo test city: vertiports, aircraft, passengers, and ride requests
+│       └── london.json # London, with real coordinates
 ├── logs/              # Structured run logs (.jsonl), written after each run
 └── docs/              # Architecture diagrams
 ```
@@ -68,7 +69,8 @@ Requires Python 3.10+. There are no packages to install. Check your version with
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-python main.py
+python main.py                          # Tokyo test city (re.json)
+python main.py data/cities/london.json  # London
 ```
 
 Run the tests with:
@@ -81,13 +83,13 @@ Each run prints a log and saves it to `logs/run_<timestamp>.jsonl`.
 
 Example simulation log:
 ```
-[t=0][assigned] Rinkaku assigned to Kaneki (id: p0001) from Anteiku (id: v0001) to Zeum Hall (id: v0002)
-[t=1][boarded] Kaneki (id: p0001) boarded Rinkaku at Anteiku (id: v0001)
-[t=2][departed] Rinkaku departed Anteiku -> Zeum Hall (ETA 41t)
-[t=5][rejected] Ride requested (r0005) by Yoshimura (p0005) from Anteiku to Tsukiyama Estate was cancelled (no_aircraft).
+[07:00][assigned] Rinkaku assigned to Kaneki (id: p0001) from Anteiku (id: v0001) to Zeum Hall (id: v0002)
+[07:01][boarded] Kaneki (id: p0001) boarded Rinkaku at Anteiku (id: v0001)
+[07:02][departed] Rinkaku departed Anteiku -> Zeum Hall (ETA 5 min)
+[07:05][rejected] Ride requested (r0005) by Yoshimura (p0005) from Anteiku to Tsukiyama Estate was cancelled (no_aircraft).
 ...
-[t=77][charging] Blades started charging at 78% (idle_timeout), full in 5t
-[t=82][charged] Blades charged to 100%, status idle
+[07:39][charging] Rinkaku started charging at 91% (idle_timeout), full in 2 min
+[07:41][charged] Rinkaku charged to 100%, status idle
 ...
 ```
 
@@ -110,20 +112,44 @@ Example simulation log:
 
 ## World data
 
-The world is defined in a JSON file under `data/cities/` (currently [re.json](data/cities/re.json)) and loaded by `main.py` at startup — nothing about the vertiport layout, fleet, passenger roster, or ride requests is hard-coded. Each file has four sections:
+The world is defined in a JSON file under `data/cities/` ([re.json](data/cities/re.json) by default) and loaded by `main.py` at startup — nothing about the vertiport layout, fleet, passenger roster, or ride requests is hard-coded. Each file has four required sections:
 
 ```json
 {
-  "vertiports":  [{ "id": "v0001", "name": "Anteiku", "latitude": 10, "longitude": 20 }],
+  "vertiports":  [{ "id": "v0001", "name": "Anteiku", "latitude": 35.7356, "longitude": 139.6517 }],
   "passengers":  [{ "id": "p0001", "name": "Kaneki", "location": "v0001" }],
   "aircrafts":   [{ "id": "Rinkaku", "home": "v0001", "location": "v0001", "battery": "100" }],
   "sectors":     [{ "id": "r0001", "passenger": "p0001", "origin": "v0001", "destination": "v0002", "ride_request_time": "0" }]
 }
 ```
 
-Vertiport, passenger, and aircraft ids are referenced throughout by string id, so a new city is a drop-in replacement as long as it follows this schema — swap the file path in `main.py` to run a different city.
+Latitude and longitude are real degrees, and distances between vertiports are measured in km. Vertiport, passenger, and aircraft ids are referenced throughout by string id, so a new city is a drop-in replacement as long as it follows this schema — pass its path to `main.py` to run it.
 
 `sectors` is the ride-request list: each entry names a passenger, an origin and destination vertiport, and the tick it should be requested at. A passenger only has a fixed *location* in the roster, not a destination — where they go is defined per-trip by a sector, so the same passenger can appear in several sectors with different destinations and request times over the course of a run. Requesting a ride as live input (rather than a pre-scheduled sector) remains a possible future addition.
+
+### Tokyo
+
+[re.json](data/cities/re.json) places locations from Tokyo Ghoul in the real Tokyo wards they are associated with. Coordinates mark the ward, not an exact building.
+
+| Vertiport | Real area |
+|---|---|
+| Anteiku | Nerima (20th ward) |
+| Zeum Hall | Tokorozawa Civic Cultural Centre Muse, the hall it is based on |
+| Ward 11 | Ota |
+| Cochlea | Edogawa (23rd ward) |
+| The Chataeu | Chiyoda (1st ward, presumed) |
+| Aogiri | Arakawa (18th ward, one of several areas it operates in) |
+| CCG | Chiyoda (1st ward) |
+| Tsukiyama Estate | Adachi (21st ward) |
+
+### London
+
+[london.json](data/cities/london.json) has 6 vertiports, 10 aircraft and 30 ride requests over four hours. Its limits:
+
+- Coordinates are approximate, and apart from the airports and Battersea Heliport the vertiport sites are hypothetical.
+- Aircraft speed, battery use and charge rate are placeholder assumptions, not any manufacturer's specification.
+- Demand is randomly generated, not based on real travel data.
+- Aircraft fly in straight lines, ignoring airspace restrictions, weather and landing pad limits.
 
 ## Roadmap
 
@@ -180,7 +206,8 @@ Vertiport, passenger, and aircraft ids are referenced throughout by string id, s
 - Routing constraints
 - No-fly zones
 - Weather effects
-- Multiple city support
+- Repositioning empty aircraft to where demand is
+- Visual replay of a run
 
 ---
 

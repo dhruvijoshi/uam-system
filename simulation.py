@@ -1,7 +1,7 @@
 """
 Discrete-event simulation engine for the UAM system.
 
-Time is unitless; events are processed in chronological order.
+Time is in ticks of 1 minute; events are processed in chronological order.
 Events scheduled at the same tick execute in insertion order via _counter.
 """
 import heapq
@@ -13,6 +13,13 @@ from charging import ChargingPolicy
 from dispatch import best_fit, highest_battery
 from events import RequestRide
 from models import Vertiport, Aircraft, Passenger, FlightSector, LogCategory
+
+START_MINUTE = 7 * 60  # tick 0 is shown as 07:00
+
+
+def clock(tick: int) -> str:
+    minutes = START_MINUTE + tick
+    return f"{minutes // 60 % 24:02}:{minutes % 60:02}"
 
 
 @dataclass
@@ -70,7 +77,7 @@ class Simulation:
         category = LogCategory(category)
         entry = LogEntry(self.now, category, message, actor, sector, passenger, meta or {})
         self.log_entries.append(entry)
-        print(f"[t={self.now}][{category.value}] {message}")
+        print(f"[{clock(self.now)}][{category.value}] {message}")
 
     def logs_by(self, category=None, actor=None, sector=None):
         return [

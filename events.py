@@ -20,6 +20,8 @@ from agent import Decision
 from charging import settle, ticks_to_full
 from dispatch import select_aircraft
 
+CRUISE_SPEED = 200  # km/h; 1 tick is 1 minute
+
 
 def start_charge(sim, aircraft, reason):
     aircraft.status = "charging"
@@ -29,7 +31,7 @@ def start_charge(sim, aircraft, reason):
 
     sim.log(
         LogCategory.CHARGING,
-        f"{aircraft.id} started charging at {aircraft.battery}% ({reason}), full in {ticks}t",
+        f"{aircraft.id} started charging at {aircraft.battery}% ({reason}), full in {ticks} min",
         actor=aircraft.id,
         meta={"reason": reason, "battery": aircraft.battery, "eta": ticks},
     )
@@ -64,7 +66,7 @@ class RequestRide:
         distance = self.origin.distance_to(self.destination)
         self.sector.distance = distance
         self.sector.battery_required = math.ceil(distance) / 2
-        self.sector.estimated_time_of_arrival = int(distance)
+        self.sector.estimated_time_of_arrival = max(1, round(distance * 60 / CRUISE_SPEED))
 
         # A charging aircraft's battery only moves when asked, so bring the ones here up to date
         for candidate in self.origin.aircrafts:
@@ -136,14 +138,14 @@ class DepartAircraft:
     def execute(self, sim):
         self.aircraft.status = "flying"
         self.aircraft.location = "engaged"
-        travel_time = max(1, round(self.sector.distance))
+        travel_time = self.sector.estimated_time_of_arrival
 
         self.sector.departure_time = sim.now
         self.sector.status = "enroute"
 
         sim.log(
             LogCategory.DEPARTED,
-            f"{self.aircraft.id} departed {self.origin.name} -> {self.destination.name} (ETA {travel_time}t)",
+            f"{self.aircraft.id} departed {self.origin.name} -> {self.destination.name} (ETA {travel_time} min)",
             actor=self.aircraft.id, sector=self.sector.id,
             meta={"distance": self.sector.distance, "battery_required": self.sector.battery_required, "eta": travel_time, "battery": self.aircraft.battery},
         )

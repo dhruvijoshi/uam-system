@@ -1,7 +1,7 @@
 """
 Entry point for the simulation.
 
-Wires up a small test world from re.json world file.
+Builds a world from a city file and runs it: python main.py [city.json]
 """
 from charging import ChargingPolicy
 from dispatch import best_fit, highest_battery
@@ -9,6 +9,7 @@ from metrics import summarize
 from models import Passenger, Aircraft, Vertiport, FlightSector, LogCategory
 from simulation import Simulation
 import json
+import sys
 
 def build_sim(world_path='./data/cities/re.json', dispatch_policy=best_fit, charging_policy: ChargingPolicy | None = None) -> Simulation:
     sim = Simulation(dispatch_policy, charging_policy)
@@ -40,7 +41,8 @@ def build_sim(world_path='./data/cities/re.json', dispatch_policy=best_fit, char
     return sim
 
 def main():
-    sim = build_sim()
+    world_path = sys.argv[1] if len(sys.argv) > 1 else './data/cities/re.json'
+    sim = build_sim(world_path)
     sim.run()
 
     summary = summarize(sim)
