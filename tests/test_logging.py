@@ -72,6 +72,11 @@ class LoggingSanityTest(unittest.TestCase):
         for e in self.sim.logs_by(category=LogCategory.DEPARTED):
             self.assertTrue({"distance", "battery_required", "eta"} <= e.meta.keys(), e)
 
+    def test_departed_names_the_route(self):
+        for e in self.sim.logs_by(category=LogCategory.DEPARTED):
+            sector = self.sim.sectors[e.sector]
+            self.assertEqual((e.meta["origin"], e.meta["destination"]), (sector.origin.id, sector.destination.id))
+
     def test_every_charge_ends_full_or_cut_short(self):
         for a in self.sim.aircrafts:
             cats = [e.category for e in self.sim.logs_by(actor=a)]

@@ -147,7 +147,8 @@ class DepartAircraft:
             LogCategory.DEPARTED,
             f"{self.aircraft.id} departed {self.origin.name} -> {self.destination.name} (ETA {travel_time} min)",
             actor=self.aircraft.id, sector=self.sector.id,
-            meta={"distance": self.sector.distance, "battery_required": self.sector.battery_required, "eta": travel_time, "battery": self.aircraft.battery},
+            meta={"origin": self.origin.id, "destination": self.destination.id,
+                  "distance": self.sector.distance, "battery_required": self.sector.battery_required, "eta": travel_time, "battery": self.aircraft.battery},
         )
         sim.schedule(sim.now + travel_time, ArriveAircraft(self.passenger, self.aircraft, self.destination, self.sector))
 
