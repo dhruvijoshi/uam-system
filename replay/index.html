@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UAM system Simulation</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap">
+<style>
+:root { color-scheme: light; --paper: #fbfbf2; --line: #d9dccb; --ink: #13242e; --soft: #52646d; --flying: #d6127e; --charging: #0b7a75; --loading: #a8551b; --idle: #13242e; }
+* { box-sizing: border-box; min-width: 0; }
+html, body { height: 100%; margin: 0; }
+body { display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) 340px; background: var(--paper); color: var(--ink); font: 16px/1.45 Overpass, system-ui, sans-serif; }
+
+#map { background: #dfe9e6; }
+.leaflet-container { font: inherit; }
+.leaflet-tile-pane { filter: grayscale(.75) brightness(1.06) contrast(.9); }
+
+.port { position: absolute; left: 0; top: 0; transform: translate(-50%, -8px); display: flex; flex-direction: column; align-items: center; gap: 3px; width: max-content; }
+.port.up { flex-direction: column-reverse; transform: translate(-50%, calc(-100% + 8px)); }
+.port i { width: 16px; height: 16px; border-radius: 50%; background: #fff; border: 4px solid var(--ink); }
+.port b { padding: 2px 7px 0; border-radius: 4px; background: var(--ink); color: #fff; font-size: 13px; font-weight: 600; }
+.port span { display: flex; gap: 3px; min-height: 10px; }
+.port u { width: 10px; height: 10px; border-radius: 50%; border: 2px solid #fff; box-sizing: content-box; }
+.port.rejected i { border-color: #c62828; box-shadow: 0 0 0 9px #c6282855; }
+.port.rejected b { background: #c62828; }
+.plane { position: absolute; width: 38px; height: 38px; left: -19px; top: -19px; fill: var(--flying); stroke: #fff; stroke-width: 1.2; }
+
+aside { display: flex; flex-direction: column; gap: 18px; padding: 20px; border-left: 1px solid var(--line); overflow-y: auto; }
+header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+h1 { margin: 0; font-size: 20px; font-weight: 800; line-height: 1.1; }
+h2 { margin: 0 0 6px; font-size: 14px; font-weight: 600; color: var(--soft); }
+#clock { font-size: 64px; font-weight: 800; line-height: .9; font-variant-numeric: tabular-nums; }
+dl { display: grid; grid-template-columns: repeat(3, 1fr); margin: 0; }
+dl div { display: flex; flex-direction: column-reverse; }
+dt { font-size: 14px; color: var(--soft); }
+dd { margin: 0; font-size: 30px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
+ul { list-style: none; margin: 0; padding: 0; }
+#fleet li { display: grid; grid-template-columns: 92px 74px 1fr 44px; align-items: center; gap: 6px; padding: 2px 0; font-size: 14px; }
+#fleet .bar { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
+#fleet .bar div { height: 100%; background: currentColor; }
+#fleet .name { color: var(--ink); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#fleet .pct { color: var(--ink); text-align: right; font-variant-numeric: tabular-nums; }
+#feed li { display: grid; grid-template-columns: 48px 1fr; padding: 4px 0; font-size: 14px; line-height: 1.35; }
+#feed time { color: var(--soft); font-variant-numeric: tabular-nums; }
+#feed .rejected { color: #b71c1c; }
+.idle { color: var(--idle); } .loading { color: var(--loading); } .flying { color: var(--flying); } .charging { color: var(--charging); }
+
+footer { grid-column: 1 / -1; display: flex; align-items: center; gap: 14px; padding: 10px 20px; border-top: 1px solid var(--line); }
+button, select { min-height: 44px; padding: 0 14px; border: 1px solid var(--ink); border-radius: 6px; background: transparent; color: inherit; font: inherit; font-size: 16px; cursor: pointer; }
+#play { width: 92px; background: var(--ink); color: #fff; font-weight: 600; }
+#seek { flex: 1; height: 44px; accent-color: var(--flying); }
+:focus-visible { outline: 3px solid var(--flying); outline-offset: 2px; }
+
+@media (max-width: 760px) {
+  .port b { font-size: 11px; padding: 1px 4px 0; }
+  html, body { height: auto; }
+  body { grid-template: 55vh auto auto / minmax(0, 1fr); }
+  footer { grid-row: 2; position: sticky; bottom: 0; z-index: 1000; background: var(--paper); padding: 8px 16px; gap: 8px; }
+  aside { border: 0; padding: 16px; }
+}
+</style>
+</head>
+<body>
+<div id="map" aria-label="Map of vertiports and aircraft"></div>
+<aside>
+  <header>
+    <h1>UAM system Simulation</h1>
+    <select id="city" aria-label="City"><option value="london">London</option><option value="re">re</option></select>
+  </header>
+  <div id="clock">--:--</div>
+  <dl>
+    <div><dt>Served</dt><dd id="served">0</dd></div>
+    <div><dt>Rejected</dt><dd id="rejected">0</dd></div>
+    <div><dt>In the air</dt><dd id="airborne">0</dd></div>
+  </dl>
+  <section><h2>Aircraft and battery</h2><ul id="fleet"></ul></section>
+  <section><h2 id="feed-title">Latest events</h2><ul id="feed"></ul></section>
+</aside>
+<footer>
+  <button id="play">Play</button>
+  <input id="seek" type="range" min="0" value="0" step="any" aria-label="Time">
+  <select id="speed" aria-label="Speed">
+    <option value="1">1 min/s</option><option value="3" selected>3 min/s</option><option value="10">10 min/s</option>
+  </select>
+</footer>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin></script>
+<script>
+const START_MINUTE = 7 * 60;   // same as simulation.py
+const INITIAL_HOLD = 2000;     // milliseconds to stay on the initial state before playing
+const REJECTED_FOR = 4;        // minutes a vertiport stays red after a rejection
+const PLANE = '<svg class="plane" viewBox="0 0 24 24"><path d="M12 1.5c1 0 1.6 1.4 1.6 3.2v4.1l8.4 4v2.4l-8.4-1.6v4.6l2.6 2v1.8L12 21l-4.2 1v-1.8l2.6-2v-4.6L2 15.2v-2.4l8.4-4V4.7C10.4 2.9 11 1.5 12 1.5z"/></svg>';
+
+const $ = id => document.getElementById(id);
+const el = (tag, className = '', text = '') => Object.assign(document.createElement(tag), { className, textContent: text });
+const pad = n => String(n).padStart(2, '0');
+const clock = t => { const m = Math.floor(START_MINUTE + t); return `${pad(Math.floor(m / 60) % 24)}:${pad(m % 60)}`; };
+
+const params = new URLSearchParams(location.search);
+const city = /^\w+$/.test(params.get('city') || '') ? params.get('city') : 'london';
+
+// Minute 0 opens on the initial state alone; requests made at minute 0 show once time moves
+const happened = (e, t) => e.category === 'initial' || (t > 0 && e.tick <= t);
+
+// What an aircraft is doing at minute t, worked out from its log entries up to then
+function aircraftAt(aircraft, entries, t) {
+  let s = { status: 'idle', port: aircraft.location, battery: Number(aircraft.battery) };
+  for (const e of entries) {
+    if (!happened(e, t)) break;
+    const m = e.meta;
+    switch (e.category) {
+      case 'assigned': s = { ...s, status: 'loading' }; break;
+      case 'departed': s = { status: 'flying', battery: m.battery, since: e.tick, ...pick(m) }; break;
+      case 'arrived': s = { status: 'loading', port: s.to, battery: m.battery }; break;
+      case 'disembarked': s = { ...s, status: 'idle' }; break;
+      case 'charging': s = { status: 'charging', port: s.port, battery: m.battery, since: e.tick, eta: m.eta }; break;
+      case 'unplugged': s = { status: 'idle', port: s.port, battery: m.battery }; break;
+      case 'charged': s = { status: 'idle', port: s.port, battery: 100 }; break;
+    }
+  }
+  if (s.eta) {
+    s.progress = Math.min(1, (t - s.since) / s.eta);
+    s.battery += s.progress * (s.status === 'flying' ? -s.used : 100 - s.battery);
+  }
+  return s;
+}
+const pick = m => ({ from: m.origin, to: m.destination, eta: m.eta, used: m.battery_required });
+
+async function load() {
+  const get = async path => {
+    const r = await fetch(path);
+    if (!r.ok) throw new Error(`${path} not found`);
+    return r.text();
+  };
+  const [world, log] = await Promise.all([get(`../data/cities/${city}.json`), get(`${city}.jsonl`)]);
+  return [JSON.parse(world), log.trim().split('\n').map(line => JSON.parse(line)).filter(e => e.category !== 'summary')];
+}
+
+function start(world, log) {
+  const map = L.map('map', { zoomSnap: 0.25 });
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 18, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+  }).addTo(map);
+  const fit = () => map.fitBounds(world.vertiports.map(v => [v.latitude, v.longitude]), { padding: [60, 60], animate: false });
+  fit();
+  addEventListener('resize', () => { map.invalidateSize(); fit(); });
+  map.on('zoomend', placeLabels);
+
+  const ports = {};
+  for (const v of world.vertiports) {
+    const box = el('div', 'port'), dots = el('span');
+    box.append(el('i'), el('b', '', v.name), dots);
+    L.marker([v.latitude, v.longitude], { icon: L.divIcon({ className: '', html: box, iconSize: [0, 0] }), interactive: false, keyboard: false }).addTo(map);
+    ports[v.id] = { at: L.latLng(v.latitude, v.longitude), box, dots };
+  }
+
+  // A label that would cover an earlier one goes above its vertiport instead of below
+  function placeLabels() {
+    const placed = [];
+    for (const { box } of Object.values(ports)) {
+      box.classList.remove('up');
+      const hits = r => placed.some(p => r.left < p.right && p.left < r.right && r.top < p.bottom && p.top < r.bottom);
+      if (hits(box.getBoundingClientRect())) box.classList.add('up');
+      placed.push(box.getBoundingClientRect());
+    }
+  }
+  placeLabels();
+  document.fonts.ready.then(placeLabels);
+
+  const fleet = world.aircrafts.map(aircraft => {
+    const row = el('li'), status = el('span'), bar = el('div', 'bar'), fill = el('div'), pct = el('span', 'pct');
+    bar.append(fill);
+    row.append(el('span', 'name', aircraft.id), status, bar, pct);
+    $('fleet').append(row);
+    const holder = el('div');
+    holder.innerHTML = PLANE;
+    return {
+      aircraft, row, status, fill, pct, svg: holder.firstChild,
+      entries: log.filter(e => e.actor === aircraft.id),
+      marker: L.marker([0, 0], { icon: L.divIcon({ className: '', html: holder, iconSize: [0, 0] }), interactive: false, keyboard: false, zIndexOffset: 1000 }),
+      route: L.polyline([], { color: '#d6127e', weight: 3, dashArray: '2 8', interactive: false }),
+    };
+  });
+
+  function draw(t) {
+    const past = log.filter(e => happened(e, t));
+    const count = category => past.filter(e => e.category === category).length;
+    const parked = {};
+    let airborne = 0;
+
+    for (const f of fleet) {
+      const s = aircraftAt(f.aircraft, f.entries, t);
+      f.row.className = f.status.className = s.status;
+      f.status.textContent = s.status;
+      f.fill.style.width = `${s.battery}%`;
+      f.pct.textContent = `${Math.round(s.battery)}%`;
+      if (s.status === 'flying') {
+        airborne++;
+        const a = ports[s.from].at, b = ports[s.to].at;
+        const pa = map.project(a), pb = map.project(b);
+        f.marker.setLatLng(map.unproject(pa.add(pb.subtract(pa).multiplyBy(s.progress)))).addTo(map);
+        f.route.setLatLngs([a, b]).addTo(map);
+        f.svg.style.transform = `rotate(${Math.atan2(pb.y - pa.y, pb.x - pa.x) * 180 / Math.PI + 90}deg)`;
+      } else {
+        f.marker.remove();
+        f.route.remove();
+        (parked[s.port] ||= []).push(s.status);
+      }
+    }
+
+    for (const [id, port] of Object.entries(ports)) {
+      port.dots.replaceChildren(...(parked[id] || []).map(status => {
+        const dot = el('u', status);
+        dot.style.background = 'currentColor';
+        return dot;
+      }));
+      port.box.classList.toggle('rejected', past.some(e => e.category === 'rejected' && e.meta.origin === id && t - e.tick < REJECTED_FOR));
+    }
+
+    $('clock').textContent = clock(t);
+    $('served').textContent = count('disembarked');
+    $('rejected').textContent = count('rejected');
+    $('airborne').textContent = airborne;
+    $('feed-title').textContent = t === 0 ? 'Initial state' : 'Latest events';
+    $('feed').replaceChildren(...past.slice(-8).reverse().map(e => {
+      const item = el('li', e.category === 'rejected' ? 'rejected' : '');
+      item.append(el('time', '', clock(e.tick)), el('span', '', e.message.replace(/ \((id: )?[a-z]+\d*\)/g, '')));
+      return item;
+    }));
+    $('seek').value = t;
+    $('seek').setAttribute('aria-valuetext', clock(t));
+  }
+
+  const end = log.at(-1).tick;
+  let t = 0, playing = false, last = 0;
+  $('seek').max = end;
+
+  function frame(now) {
+    if (!playing) return;
+    if (now < last) return requestAnimationFrame(frame);
+    t = Math.min(end, t + Math.min(now - last, 100) / 1000 * $('speed').value);
+    last = now;
+    draw(t);
+    if (t >= end) setPlaying(false); else requestAnimationFrame(frame);
+  }
+  function setPlaying(on) {
+    if (on && t >= end) { t = 0; draw(t); }
+    playing = on;
+    $('play').textContent = on ? 'Pause' : 'Play';
+    if (on) { last = performance.now() + (t === 0 ? INITIAL_HOLD : 0); requestAnimationFrame(frame); }
+  }
+  $('play').onclick = () => setPlaying(!playing);
+  $('seek').oninput = () => { t = Number($('seek').value); draw(t); };
+
+  // ?t=30 opens paused at minute 30; otherwise it plays on load
+  if (params.has('t')) t = Math.min(end, Math.max(0, Number(params.get('t')) || 0));
+  draw(t);
+  if (!params.has('t') && !matchMedia('(prefers-reduced-motion: reduce)').matches) setPlaying(true);
+}
+
+$('city').value = city;
+$('city').onchange = () => { location.search = `?city=${$('city').value}`; };
+load().then(([world, log]) => start(world, log)).catch(error => {
+  $('feed').replaceChildren(el('li', 'rejected', ''));
+  $('feed').firstChild.style.display = 'block';
+  $('feed').firstChild.textContent = location.protocol === 'file:'
+    ? 'Open this page through a local server: run "python -m http.server" in the project folder, then go to http://localhost:8000/replay/'
+    : `Could not load the replay: ${error.message}`;
+});
+</script>
+</body>
+</html>

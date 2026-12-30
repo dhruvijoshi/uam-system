@@ -12,6 +12,7 @@ EARTH_RADIUS_KM = 6371
 
 
 class LogCategory(str, Enum):
+    INITIAL = "initial"  # state of one vertiport before the first event
     REJECTED = "rejected"
     ASSIGNED = "assigned"
     BOARDED = "boarded"

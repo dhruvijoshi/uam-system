@@ -67,10 +67,18 @@ class LoggingSanityTest(unittest.TestCase):
 
     def test_aircraft_events_carry_actor_and_departed_carries_meta(self):
         for e in self.entries:
-            if e.category != LogCategory.REJECTED:
+            if e.category not in (LogCategory.REJECTED, LogCategory.INITIAL):
                 self.assertIsNotNone(e.actor, e)
         for e in self.sim.logs_by(category=LogCategory.DEPARTED):
             self.assertTrue({"distance", "battery_required", "eta"} <= e.meta.keys(), e)
+
+    def test_initial_state_comes_first_and_covers_every_entity(self):
+        initial = self.sim.logs_by(category=LogCategory.INITIAL)
+        self.assertEqual(self.entries[:len(initial)], initial)
+        self.assertEqual({e.tick for e in initial}, {0})
+        self.assertEqual([e.meta["vertiport"] for e in initial], list(self.sim.vertiports))
+        self.assertEqual({a["id"] for e in initial for a in e.meta["aircrafts"]}, set(self.sim.aircrafts))
+        self.assertEqual({p for e in initial for p in e.meta["passengers"]}, set(self.sim.passengers))
 
     def test_departed_names_the_route(self):
         for e in self.sim.logs_by(category=LogCategory.DEPARTED):

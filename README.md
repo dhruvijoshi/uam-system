@@ -54,8 +54,9 @@ See [docs/current_architecture_diagram.png](docs/current_architecture_diagram.pn
 ├── metrics.py         # Run summary: acceptance, rejections, passenger wait, departure battery, charge sessions
 ├── data/
 │   └── cities/
-│       ├── re.json    # Tokyo test city: vertiports, aircraft, passengers, and ride requests
+│       ├── re.json    # Test city: vertiports, aircraft, passengers, and ride requests
 │       └── london.json # London, with real coordinates
+├── replay/            # Map replay page and the sample runs it plays
 ├── logs/              # Structured run logs (.jsonl), written after each run
 └── docs/              # Architecture diagrams
 ```
@@ -69,20 +70,17 @@ Requires Python 3.10+. There are no packages to install. Check your version with
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-python main.py                          # Tokyo test city (re.json)
+python main.py                          # test city (re.json)
 python main.py data/cities/london.json  # London
 ```
 
-Run the tests with:
-
-```bash
-python -m unittest discover -s tests
-```
-
-Each run prints a log and saves it to `logs/run_<timestamp>.jsonl`.
+Each run prints a log and saves it to `logs/run_<timestamp>.jsonl`. The log opens with the initial state at tick 0, before any request is read: every vertiport with its aircraft, their status and battery, and its passengers.
 
 Example simulation log:
 ```
+[07:00][initial] Anteiku: Rinkaku idle 100%; passengers: 2
+[07:00][initial] Zeum Hall: no aircraft; passengers: 1
+...
 [07:00][assigned] Rinkaku assigned to Kaneki (id: p0001) from Anteiku (id: v0001) to Zeum Hall (id: v0002)
 [07:01][boarded] Kaneki (id: p0001) boarded Rinkaku at Anteiku (id: v0001)
 [07:02][departed] Rinkaku departed Anteiku -> Zeum Hall (ETA 5 min)
@@ -91,6 +89,28 @@ Example simulation log:
 [07:39][charging] Rinkaku started charging at 91% (idle_timeout), full in 2 min
 [07:41][charged] Rinkaku charged to 100%, status idle
 ...
+```
+
+### Watching a run on a map
+
+`replay/index.html` plays a saved run over a real map: aircraft in flight, battery levels, the clock, and rides served and rejected. It needs an internet connection for the map. Start a local server in the project folder:
+
+```bash
+python -m http.server
+```
+
+Then open <http://localhost:8000/replay/>. The runs it plays are `replay/london.jsonl` and `replay/re.jsonl`. To replay a new run, copy its log over one of them:
+
+```bash
+cp logs/run_<timestamp>.jsonl replay/london.jsonl
+```
+
+### Tests
+
+Run the tests with:
+
+```bash
+python -m unittest discover -s tests
 ```
 
 ---
@@ -127,7 +147,7 @@ Latitude and longitude are real degrees, and distances between vertiports are me
 
 `sectors` is the ride-request list: each entry names a passenger, an origin and destination vertiport, and the tick it should be requested at. A passenger only has a fixed *location* in the roster, not a destination — where they go is defined per-trip by a sector, so the same passenger can appear in several sectors with different destinations and request times over the course of a run. Requesting a ride as live input (rather than a pre-scheduled sector) remains a possible future addition.
 
-### Tokyo
+### re
 
 [re.json](data/cities/re.json) places locations from Tokyo Ghoul in the real Tokyo wards they are associated with. Coordinates mark the ward, not an exact building.
 
@@ -207,7 +227,6 @@ Latitude and longitude are real degrees, and distances between vertiports are me
 - No-fly zones
 - Weather effects
 - Repositioning empty aircraft to where demand is
-- Visual replay of a run
 
 ---
 

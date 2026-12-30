@@ -99,7 +99,22 @@ class Simulation:
                 f.write(json.dumps(record) + "\n")
         return path
 
+    def log_initial_state(self):
+        for v in self.vertiports.values():
+            passengers = [p.id for p in self.passengers.values() if p.location == v.id]
+            aircrafts = ", ".join(f"{a.id} {a.status} {a.battery}%" for a in v.aircrafts) or "no aircraft"
+            self.log(
+                LogCategory.INITIAL,
+                f"{v.name}: {aircrafts}; passengers: {len(passengers)}",
+                meta={
+                    "vertiport": v.id,
+                    "aircrafts": [{"id": a.id, "status": a.status, "battery": a.battery} for a in v.aircrafts],
+                    "passengers": passengers,
+                },
+            )
+
     def run(self):
+        self.log_initial_state()
         while self._queue:
             time, _, event = heapq.heappop(self._queue)
             self.now = time
