@@ -1,5 +1,7 @@
 # Urban Air Mobility (UAM) Management System
 
+**[Watch the live simulation](https://dhruvijoshi.github.io/uam-system/replay/)**: a morning of simulated air taxi rides over London, played on a real map.
+
 A discrete-event simulation platform for experimenting with Urban Air Mobility (UAM) Operations.
 
 The simulator models — vertiports, electric aircraft, and passengers — built in pure Python with no external dependencies using event-driven architecture. Rather than focusing on aircraft physics, the project explores operational problems such as dispatching, scheduling, passenger movement, and fleet management.

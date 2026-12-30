@@ -41,13 +41,17 @@ ul { list-style: none; margin: 0; padding: 0; }
 #fleet .bar div { height: 100%; background: currentColor; }
 #fleet .name { color: var(--ink); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #fleet .pct { color: var(--ink); text-align: right; font-variant-numeric: tabular-nums; }
+#events { flex: 1 0 200px; display: flex; flex-direction: column; }
+#feed { flex: 1 1 0; overflow-y: auto; }
 #feed li { display: grid; grid-template-columns: 48px 1fr; padding: 4px 0; font-size: 14px; line-height: 1.35; }
+#feed li[hidden] { display: none; }
 #feed time { color: var(--soft); font-variant-numeric: tabular-nums; }
 #feed .rejected { color: #b71c1c; }
 .idle { color: var(--idle); } .loading { color: var(--loading); } .flying { color: var(--flying); } .charging { color: var(--charging); }
 
 footer { grid-column: 1 / -1; display: flex; align-items: center; gap: 14px; padding: 10px 20px; border-top: 1px solid var(--line); }
 button, select { min-height: 44px; padding: 0 14px; border: 1px solid var(--ink); border-radius: 6px; background: transparent; color: inherit; font: inherit; font-size: 16px; cursor: pointer; }
+select { flex: none; appearance: none; -webkit-appearance: none; padding-right: 38px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8' fill='none' stroke='%2313242e' stroke-width='2'%3E%3Cpath d='M1 1.5l5 5 5-5'/%3E%3C/svg%3E") no-repeat right 14px center / 12px 8px; }
 #play { width: 92px; background: var(--ink); color: #fff; font-weight: 600; }
 #seek { flex: 1; height: 44px; accent-color: var(--flying); }
 :focus-visible { outline: 3px solid var(--flying); outline-offset: 2px; }
@@ -58,6 +62,7 @@ button, select { min-height: 44px; padding: 0 14px; border: 1px solid var(--ink)
   body { grid-template: 55vh auto auto / minmax(0, 1fr); }
   footer { grid-row: 2; position: sticky; bottom: 0; z-index: 1000; background: var(--paper); padding: 8px 16px; gap: 8px; }
   aside { border: 0; padding: 16px; }
+  #feed { flex: none; max-height: 50vh; }
 }
 </style>
 </head>
@@ -75,7 +80,7 @@ button, select { min-height: 44px; padding: 0 14px; border: 1px solid var(--ink)
     <div><dt>In the air</dt><dd id="airborne">0</dd></div>
   </dl>
   <section><h2>Aircraft and battery</h2><ul id="fleet"></ul></section>
-  <section><h2 id="feed-title">Latest events</h2><ul id="feed"></ul></section>
+  <section id="events"><h2 id="feed-title">Events, newest first</h2><ul id="feed" tabindex="0" aria-labelledby="feed-title"></ul></section>
 </aside>
 <footer>
   <button id="play">Play</button>
@@ -183,6 +188,14 @@ function start(world, log) {
     };
   });
 
+  // Every event is listed once, newest first, and stays hidden until it happens
+  const feed = log.map(entry => {
+    const item = el('li', entry.category === 'rejected' ? 'rejected' : '');
+    item.append(el('time', '', clock(entry.tick)), el('span', '', entry.message.replace(/ \((id: )?[a-z]+\d*\)/g, '')));
+    $('feed').prepend(item);
+    return { entry, item };
+  });
+
   function draw(t) {
     const past = log.filter(e => happened(e, t));
     const count = category => past.filter(e => e.category === category).length;
@@ -222,12 +235,8 @@ function start(world, log) {
     $('served').textContent = count('disembarked');
     $('rejected').textContent = count('rejected');
     $('airborne').textContent = airborne;
-    $('feed-title').textContent = t === 0 ? 'Initial state' : 'Latest events';
-    $('feed').replaceChildren(...past.slice(-8).reverse().map(e => {
-      const item = el('li', e.category === 'rejected' ? 'rejected' : '');
-      item.append(el('time', '', clock(e.tick)), el('span', '', e.message.replace(/ \((id: )?[a-z]+\d*\)/g, '')));
-      return item;
-    }));
+    $('feed-title').textContent = t === 0 ? 'Initial state' : 'Events, newest first';
+    for (const { entry, item } of feed) item.hidden = !happened(entry, t);
     $('seek').value = t;
     $('seek').setAttribute('aria-valuetext', clock(t));
   }
